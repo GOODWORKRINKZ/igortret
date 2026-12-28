@@ -1,0 +1,4 @@
+# Separate S3 camera only: no filesystem, OTA slot or flash core dump with frame data.
+# Name, Type, SubType, Offset, Size
+nvs, data, nvs, 0x9000, 0x5000
+eyes, app, factory, 0x10000, 0x400000

@@ -7,7 +7,7 @@ namespace igortret {
 // What the camera says over the wire, a line at a time: a letter, numbers, and a sum of all the
 // bytes before the star in hexadecimal.
 //
-//   P -0.42 0.10 0.31*1F   a person: where from the left to the right and from the top to the
+//   P -0.42 0.10 0.31*22   a person: where from the left to the right and from the top to the
 //                          bottom, -1..1, and how much of the view he takes, 0..1
 //   N*4E                   nobody
 //   H 1*99                 the camera has started, and the version of its firmware

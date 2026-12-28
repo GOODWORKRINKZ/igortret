@@ -38,3 +38,21 @@ jobs:
 
       - name: Build the firmware
         run: pio run -e igortret-dev -e igortret-release
+
+  eyes-camera:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.18
+
+      - name: Check the camera reports against the display decoder
+        run: pio test -d eyes -e eyes-native
+
+      - name: Build the reference ESP32-S3 camera (no upload)
+        run: pio run -d eyes -e freenove-s3-n16r8
