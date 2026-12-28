@@ -4,6 +4,7 @@
 #include <human_face_detect_msr01.hpp>
 
 #include "Observation.h"
+#include "SensorOrientation.h"
 
 #if !defined(EYES_FREENOVE_N16R8) || !CONFIG_IDF_TARGET_ESP32S3 || !defined(BOARD_HAS_PSRAM)
 #error "Select the documented Freenove ESP32-S3 N16R8 profile. Do not guess camera pins."
@@ -16,6 +17,16 @@ using igortret::EyesReport;
 using igortret::eyes::Box;
 using igortret::eyes::GazeTarget;
 using Kind = EyesReport::Kind;
+using igortret::eyes::Mount;
+using igortret::eyes::OrientationResult;
+static_assert(igortret::eyes::kOV3660 == OV3660_PID && igortret::eyes::kOV2640 == OV2640_PID &&
+              igortret::eyes::kGC2145 == GC2145_PID && igortret::eyes::kGC0308 == GC0308_PID,
+              "Check the camera product IDs against the SDK before building.");
+#if defined(EYES_IGORTRET_OV3660)
+constexpr Mount kMount = Mount::kIgortretOV3660;
+#else
+constexpr Mount kMount = Mount::kFreenoveReference;
+#endif
 
 // Freenove FNK0085, N16R8 reference only. Not the display board. GPIO21 is unused on this header.
 constexpr int kReportTx = 21;
@@ -109,12 +120,14 @@ void setup() {
     esp_camera_deinit();
     return;
   }
-  // Orient the sensor as in Freenove's reference example so the detector sees an upright face.
   const auto pid = sensor->id.PID;
-  const bool mirrored = pid != GC2145_PID && pid != GC0308_PID;
-  if (!sensor->set_hmirror || !sensor->set_vflip || sensor->set_hmirror(sensor, mirrored) != 0 ||
-      sensor->set_vflip(sensor, pid == OV2640_PID) != 0) {
-    Serial.println("Eyes offline: sensor orientation unavailable.");
+  const auto orientation = igortret::eyes::orientForDetection(*sensor, kMount);
+  if (orientation != OrientationResult::kReady) {
+    if (orientation == OrientationResult::kWrongSensor) {
+      Serial.printf("Eyes offline: expected OV3660, got PID 0x%04x. Check the camera profile.\n", static_cast<unsigned>(pid));
+    } else {
+      Serial.println("Eyes offline: sensor orientation unavailable.");
+    }
     esp_camera_deinit();
     return;
   }
