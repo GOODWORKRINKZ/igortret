@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: engine/frontend/package-lock.json
+
+      - name: Install the dependencies of the page
+        working-directory: engine/frontend
+        run: npm ci
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.18
+
+      - name: Run the tests on a computer
+        run: pio test -e native-test
+
+      - name: Build the firmware
+        run: pio run -e igortret-dev -e igortret-release

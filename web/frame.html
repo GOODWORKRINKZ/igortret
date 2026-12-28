@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#131720"><link rel="icon" href="data:,"><title>Игортрет · мастерская</title>
+<style>
+:root{color-scheme:dark;--bg:#12151d;--panel:#1b202b;--line:#3c4454;--mint:#8ce3c6;--warm:#f8e5b4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f2f4f8;font:16px/1.45 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:clamp(12px,3vw,32px)}header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,p{margin:0}h1{font-size:clamp(1.7rem,5vw,2.5rem);letter-spacing:-.04em}h2{font-size:1.04rem;margin-bottom:10px}
+.kicker{color:var(--mint);font-size:.75rem;font-weight:700;letter-spacing:.15em}a{color:var(--mint)}
+.grid{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:14px;margin-top:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}.stack>*+*{margin-top:12px}
+canvas{display:block;width:100%;height:auto;aspect-ratio:1;image-rendering:pixelated;touch-action:none;background:#000;border-radius:3px;cursor:crosshair;outline:1px solid var(--line)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}button,select,input,textarea,.file{font:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#242b38;color:inherit;min-height:40px}
+button,.file,select,input[type=color]{cursor:pointer}button:hover,.file:hover{border-color:var(--mint)}button:focus-visible,.file:focus-within,a:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+button.go{background:var(--mint);color:#09251e;font-weight:680}button[aria-pressed=true]{border-color:var(--warm);color:var(--warm)}input[type=color]{width:47px;padding:3px}label{display:inline-flex;gap:6px;align-items:center}input[type=number]{width:78px}input[type=checkbox]{width:18px;min-height:18px;accent-color:var(--mint)}
+textarea{width:100%;resize:vertical;background:#151923}small,.hint{color:#b2bdcf}.file{position:relative;overflow:hidden}.file input{position:absolute;left:0;top:0;opacity:0;width:100%;height:100%;cursor:pointer}
+#reply{font-size:.91rem;color:var(--mint);min-height:1.5em;margin:12px 0 0}#reply[data-bad=true]{color:#ffb29d}footer{margin:14px 2px;color:#9da9bb;font-size:.83rem}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.panel{padding:12px}header a{font-size:.84rem}}
+</style></head><body><main><header><div><div class="kicker">ДОМАШНЯЯ МАТРИЦА · 64 × 64</div><h1>Игортрет</h1></div><a href="/settings">Сеть и настройки</a></header>
+<p role="status" id="reply">Подключаюсь к рамке…</p>
+<div class="grid"><section class="panel stack"><h2>Нарисовать на рамке</h2>
+<canvas id="pad" width="64" height="64" aria-label="Пиксельный холст 64 на 64">Ваш браузер не поддерживает холст.</canvas>
+<div class="row"><label>Цвет <input id="ink" type="color" value="#ffbb65"></label><label>Кисть <select id="pen"><option>1</option><option selected>3</option><option>5</option><option>9</option></select></label><button id="erase" aria-pressed="false">Ластик</button></div>
+<div class="row"><button id="undo">Отменить</button><button id="blank">Чистый холст</button><label class="file">Из картинки<input id="file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Открыть картинку"></label></div>
+<label><input id="live" type="checkbox" checked> На рамку после каждого штриха</label>
+<div class="row"><button id="send" class="go">Показать рисунок</button><button id="face">Вернуть лицо</button></div></section>
+<aside class="stack"><section class="panel stack"><h2>Сообщение</h2><textarea id="words" rows="3" maxlength="120" placeholder="Ужин готов!" aria-label="Текст на экран"></textarea><div class="row"><button id="say">Показать текст</button><label>Цвет букв <input id="letters" type="color" value="#ffdcaa"></label></div></section>
+<section class="panel stack"><h2>Открытки</h2><div class="row"><button id="victory">Поздравить</button><button id="support">Поддержать</button></div><small>Каждый раз — новый вариант. Без имён и оценок.</small></section>
+<section class="panel stack"><h2>Время показа</h2><label><input id="seconds" type="number" min="0" max="86400" step="1" value="15"> секунд</label><p class="hint">По таймеру вернётся лицо. 0 — оставить до следующей команды.</p></section></aside></div>
+<footer>Локальная страница: рисунок не уходит в интернет. Всё, что появляется на рамке, видят окружающие.</footer></main>
+<script>
+'use strict';
+const at = (id) => document.getElementById(id);
+const canvas = at('pad');
+const ctx = canvas.getContext('2d', {willReadFrequently:true});
+const side = canvas.width;
+function black() { ctx.fillStyle = '#000'; ctx.fillRect(0,0,side,side); }
+black();
+const undo = [];
+function remember() {
+  if (undo.length >= 12) undo.shift();
+  undo.push(ctx.getImageData(0,0,side,side));
+}
+function message(words, bad=false) {
+  at('reply').textContent = words;
+  at('reply').dataset.bad = String(bad);
+}
+function duration() {
+  const field = at('seconds');
+  const value = field.valueAsNumber;
+  if (!Number.isInteger(value) || value < 0 || value > 86400) {
+    field.focus();
+    throw Error('Время показа — целое число от 0 до 86400 секунд.');
+  }
+  return value;
+}
+async function request(path, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(path, {cache:'no-store', ...options, signal:controller.signal});
+    const state = await response.json();
+    if (!response.ok) throw Error(state.error || `HTTP ${response.status}`);
+    return state;
+  } finally { clearTimeout(timer); }
+}
+let pending = null;
+let busy = false;
+let serial = 0;
+const nap = (ms) => new Promise((done) => setTimeout(done,ms));
+function submit(makeJob) {
+  try { pending = {...makeJob(), serial:++serial}; }
+  catch (error) { message(error.message, true); return; }
+  void pump();
+}
+async function pump() {
+  if (busy) return;
+  busy = true;
+  try {
+    while (pending) {
+      const job = pending;
+      pending = null;
+      try {
+        message('Передаю на рамку…');
+        const ack = await request(job.path, job.options);
+        if (job.serial !== serial) continue;
+        let confirmed = false;
+        for (let i=0; i<6 && job.serial===serial; ++i) {
+          await nap(180);
+          if (job.serial !== serial) break;
+          const state = await request('/api/display');
+          if (state.revision !== ack.revision) break;
+          if (state.showing === ack.showing && state.presented === ack.revision && state.onScreen && !state.checking) {
+            confirmed = true;
+            break;
+          }
+        }
+        if (job.serial === serial) message(confirmed ? 'Кадр передан на панели.' : 'Принято. Показ не подтверждён.', !confirmed);
+      } catch (error) {
+        if (job.serial === serial) message(`Не удалось подтвердить: ${error.message}`, true);
+      }
+    }
+  } finally { busy = false; }
+}
+function command(makeBody) {
+  submit(() => ({path:'/api/display', options:{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(makeBody())}}));
+}
+function picture() {
+  submit(() => {
+    const seconds = duration();
+    const rgba = ctx.getImageData(0,0,side,side).data;
+    const rgb = new Uint8Array(side*side*3);
+    for (let i=0; i<side*side; ++i) rgb.set(rgba.subarray(4*i,4*i+3),3*i);
+    const data = new FormData();
+    data.append('picture', new Blob([rgb], {type:'application/octet-stream'}), 'drawing.rgb');
+    return {path:`/api/display/picture?width=64&height=64&seconds=${seconds}`,options:{method:'POST',body:data}};
+  });
+}
+function updateBoard() { if (at('live').checked) picture(); }
+function pixel(event) {
+  const box = canvas.getBoundingClientRect();
+  const limit = (v) => Math.max(0,Math.min(side-1,Math.floor(v*side)));
+  return [limit((event.clientX-box.left)/box.width),limit((event.clientY-box.top)/box.height)];
+}
+function stroke(start, end) {
+  const size = Number(at('pen').value), bias = Math.floor(size/2);
+  ctx.fillStyle = at('erase').getAttribute('aria-pressed') === 'true' ? '#000' : at('ink').value;
+  const dx=end[0]-start[0], dy=end[1]-start[1], steps=Math.max(1,Math.abs(dx),Math.abs(dy));
+  for (let i=0;i<=steps;++i) ctx.fillRect(start[0]+Math.round(dx*i/steps)-bias,start[1]+Math.round(dy*i/steps)-bias,size,size);
+}
+let held = null, last;
+canvas.onpointerdown = (ev) => {
+  if (held !== null || ev.button !== 0) return;
+  remember(); held = ev.pointerId; last = pixel(ev); canvas.setPointerCapture(held); stroke(last,last);
+};
+canvas.onpointermove = (ev) => {
+  if (ev.pointerId !== held) return;
+  const next = pixel(ev); stroke(last,next); last = next;
+};
+canvas.onpointerup = (ev) => {
+  if (ev.pointerId !== held) return;
+  stroke(last,pixel(ev)); held = null; updateBoard();
+};
+canvas.onlostpointercapture = canvas.onpointercancel = () => { held = null; };
+at('send').onclick = picture;
+at('erase').onclick = (ev) => ev.target.setAttribute('aria-pressed',String(ev.target.getAttribute('aria-pressed') !== 'true'));
+at('blank').onclick = () => { remember(); black(); updateBoard(); };
+at('undo').onclick = () => { if (undo.length) { ctx.putImageData(undo.pop(),0,0); updateBoard(); } };
+at('face').onclick = () => command(() => ({face:true}));
+at('say').onclick = () => command(() => {
+  const text = at('words').value.trim();
+  if (!text) throw Error('Сначала введите текст.');
+  return {text,seconds:duration(),color:at('letters').value};
+});
+for (const theme of ['victory','support']) at(theme).onclick = () => command(() => {
+  const random = crypto.getRandomValues(new Uint32Array(1));
+  return {scene:{theme,seed:random[0]},seconds:duration()};
+});
+at('file').onchange = async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  if (file.size > 12*1024*1024) { message('Выберите изображение до 12 МБ.',true); return; }
+  const url = URL.createObjectURL(file);
+  try {
+    const bitmap = new Image(); bitmap.src = url; await bitmap.decode();
+    const scale = Math.min(side/bitmap.width, side/bitmap.height);
+    const w=Math.max(1,Math.round(bitmap.width*scale)), h=Math.max(1,Math.round(bitmap.height*scale));
+    remember(); black(); ctx.drawImage(bitmap,Math.floor((side-w)/2),Math.floor((side-h)/2),w,h); updateBoard();
+  } catch { message('Не удалось прочитать картинку.',true); }
+  finally { URL.revokeObjectURL(url); }
+};
+request('/api/display').then((s) => {
+  if (!serial) message(s.width === 64 && s.height === 64 ? 'Рамка на связи.' : 'Неизвестный размер экрана.');
+}).catch(() => { if (!serial) message('Нет ответа от рамки.',true); });
+</script></body></html>

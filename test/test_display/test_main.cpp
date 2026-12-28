@@ -1,0 +1,308 @@
+#include <unity.h>
+
+#include <string.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "display/DisplayRequest.h"
+#include "display/TextCard.h"
+
+using igortret::display::DisplayRequest;
+using igortret::display::TextCard;
+using igortret::face::Canvas;
+using igortret::face::Color;
+
+namespace {
+
+bool read(const char* text, DisplayRequest& request) {
+  std::string body = text;
+  std::string problem;
+  const bool understood = igortret::display::readDisplayRequest(body, request, problem);
+  TEST_ASSERT_EQUAL_INT(understood ? 1 : 0, problem.empty() ? 1 : 0);
+  return understood;
+}
+
+int litPixels(const Canvas& canvas) {
+  int lit = 0;
+  for (int y = 0; y < Canvas::kSize; ++y) {
+    for (int x = 0; x < Canvas::kSize; ++x) {
+      const Color color = canvas.at(x, y);
+      lit += color.r + color.g + color.b > 0 ? 1 : 0;
+    }
+  }
+  return lit;
+}
+
+// The first and the last lit column and row.
+struct Bounds {
+  int left = Canvas::kSize;
+  int right = -1;
+  int top = Canvas::kSize;
+  int bottom = -1;
+};
+
+Bounds boundsOf(const Canvas& canvas) {
+  Bounds bounds;
+  for (int y = 0; y < Canvas::kSize; ++y) {
+    for (int x = 0; x < Canvas::kSize; ++x) {
+      const Color color = canvas.at(x, y);
+      if (color.r + color.g + color.b > 0) {
+        bounds.left = x < bounds.left ? x : bounds.left;
+        bounds.right = x > bounds.right ? x : bounds.right;
+        bounds.top = y < bounds.top ? y : bounds.top;
+        bounds.bottom = y > bounds.bottom ? y : bounds.bottom;
+      }
+    }
+  }
+  return bounds;
+}
+
+void test_words_are_shown_for_a_while_in_a_warm_light() {
+  DisplayRequest request;
+  TEST_ASSERT_TRUE(read(R"({"text": "Привет, Шифу!"})", request));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(DisplayRequest::Kind::kText), static_cast<int>(request.kind));
+  TEST_ASSERT_EQUAL_UINT32(0, request.forMs);  // until the next request
+  TEST_ASSERT_EQUAL_UINT8(255, request.color.r);
+  TEST_ASSERT_EQUAL_UINT32(1, request.card.pageCount());
+}
+
+void test_colour_and_time_may_be_given() {
+  DisplayRequest request;
+  TEST_ASSERT_TRUE(read(R"({"text": "Ужин", "color": "#67dbFF", "seconds": 2.5})", request));
+  TEST_ASSERT_EQUAL_UINT8(0x67, request.color.r);
+  TEST_ASSERT_EQUAL_UINT8(0xDB, request.color.g);
+  TEST_ASSERT_EQUAL_UINT8(0xFF, request.color.b);
+  TEST_ASSERT_EQUAL_UINT32(2500, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"dark": true, "seconds": 0})", request));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(DisplayRequest::Kind::kDark), static_cast<int>(request.kind));
+  TEST_ASSERT_EQUAL_UINT32(0, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"clear": true})", request));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(DisplayRequest::Kind::kDark), static_cast<int>(request.kind));
+  TEST_ASSERT_EQUAL_UINT32(0, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"face": true})", request));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(DisplayRequest::Kind::kFace), static_cast<int>(request.kind));
+}
+
+void test_a_long_text_turns_pages() {
+  DisplayRequest request;
+  TEST_ASSERT_TRUE(read(R"({"text": "Купить хлеб, молоко, чай с чабрецом, мёд, сыр, яблоки и печенье к чаю для всех, кто придёт вечером в гости"})", request));
+  TEST_ASSERT_TRUE(request.card.pageCount() > 1);
+  TEST_ASSERT_EQUAL_UINT32(0, request.forMs);
+}
+
+void test_a_field_it_does_not_know_is_named() {
+  DisplayRequest request;
+  std::string problem;
+  std::string body = R"({"text": "a", "colour": "#ffffff"})";
+  TEST_ASSERT_FALSE(igortret::display::readDisplayRequest(body, request, problem));
+  TEST_ASSERT_EQUAL_STRING("no such field: colour", problem.c_str());
+  body = R"({"picture": {"width": 1, "height": 1, "rgb": "AAAA", "x\"y": 1}})";
+  TEST_ASSERT_FALSE(igortret::display::readDisplayRequest(body, request, problem));
+  TEST_ASSERT_EQUAL_STRING("no such field in picture: x?y", problem.c_str());
+}
+
+void test_what_makes_no_sense_is_refused() {
+  DisplayRequest request;
+  for (const char* body : {"", "[]", "{}", R"({"text": "a", "dark": true})", R"({"text": 5})", R"({"text": "   "})",
+                           R"({"text": "a", "color": "red"})", R"({"text": "a", "color": "#12345g"})",
+                           R"({"text": "a", "seconds": -1})", R"({"text": "a", "seconds": 90000})",
+                           R"({"picture": {"width": 2, "height": 2, "rgb": "AAAA"}})",
+                           R"({"picture": {"width": 33, "height": 1, "rgb": "AAAA"}})",
+                           R"({"picture": {"width": 1, "height": 1, "rgb": "A*AA"}})"}) {
+    TEST_ASSERT_FALSE_MESSAGE(read(body, request), body);
+  }
+  std::string tooLong = R"({"text": ")";
+  tooLong += std::string(121, 'a');
+  tooLong += "\"}";
+  TEST_ASSERT_FALSE(read(tooLong.c_str(), request));
+  TEST_ASSERT_FALSE(read("{\"text\": \"\xD0\"}", request));  // half of a Russian letter
+}
+
+void test_base64_is_read_and_written_back() {
+  std::vector<uint8_t> bytes;
+  TEST_ASSERT_TRUE(igortret::display::decodeBase64("TWFu", 4, bytes));
+  TEST_ASSERT_EQUAL_STRING("Man", std::string(bytes.begin(), bytes.end()).c_str());
+  TEST_ASSERT_TRUE(igortret::display::decodeBase64("TWE=", 4, bytes));
+  TEST_ASSERT_EQUAL_STRING("Ma", std::string(bytes.begin(), bytes.end()).c_str());
+  TEST_ASSERT_TRUE(igortret::display::decodeBase64("TQ", 2, bytes));
+  TEST_ASSERT_EQUAL_STRING("M", std::string(bytes.begin(), bytes.end()).c_str());
+  TEST_ASSERT_FALSE(igortret::display::decodeBase64("T", 1, bytes));
+  const uint8_t data[] = {0, 1, 2, 250, 251, 252, 253};
+  const std::string text = igortret::display::encodeBase64(data, sizeof(data));
+  TEST_ASSERT_TRUE(igortret::display::decodeBase64(text.c_str(), text.size(), bytes));
+  TEST_ASSERT_EQUAL_UINT32(sizeof(data), bytes.size());
+  TEST_ASSERT_EQUAL_MEMORY(data, bytes.data(), sizeof(data));
+}
+
+void test_a_small_picture_is_made_as_big_as_the_screen_allows() {
+  DisplayRequest request;
+  // Two by one: red and blue.
+  TEST_ASSERT_TRUE(read(R"({"picture": {"width": 2, "height": 1, "rgb": "/wAAAAD/"}})", request));
+  static Canvas canvas;
+  igortret::display::paintPicture(request, canvas);
+  const Bounds bounds = boundsOf(canvas);
+  TEST_ASSERT_EQUAL_INT(0, bounds.left);
+  TEST_ASSERT_EQUAL_INT(63, bounds.right);
+  TEST_ASSERT_EQUAL_INT(16, bounds.top);
+  TEST_ASSERT_EQUAL_INT(47, bounds.bottom);
+  TEST_ASSERT_EQUAL_UINT8(255, canvas.at(10, 20).r);
+  TEST_ASSERT_EQUAL_UINT8(255, canvas.at(50, 20).b);
+  TEST_ASSERT_EQUAL_UINT8(0, canvas.at(50, 20).r);
+}
+
+void test_a_big_picture_comes_as_a_file() {
+  using igortret::display::describeUpload;
+  DisplayRequest request;
+  std::string problem;
+  std::vector<uint8_t> pixels(64 * 64 * 3, 7);
+  TEST_ASSERT_TRUE(describeUpload(pixels.size(), "64", "64", "30", request, problem));
+  TEST_ASSERT_EQUAL_UINT32(30000, request.forMs);
+  TEST_ASSERT_EQUAL_UINT8(64, request.width);
+  TEST_ASSERT_TRUE(request.rgb.empty());
+  static Canvas canvas;
+  igortret::display::paintPicture(request, canvas, pixels.data());
+  TEST_ASSERT_EQUAL_UINT8(7, canvas.at(63, 63).g);
+  TEST_ASSERT_TRUE(describeUpload(20 * 20 * 3, nullptr, nullptr, nullptr, request, problem));
+  TEST_ASSERT_EQUAL_UINT8(20, request.height);
+  TEST_ASSERT_EQUAL_UINT32(0, request.forMs);
+  TEST_ASSERT_TRUE(describeUpload(32 * 64 * 3, "32", "64", "1.2", request, problem));
+  TEST_ASSERT_EQUAL_UINT32(1200, request.forMs);
+  TEST_ASSERT_FALSE(describeUpload(64 * 63 * 3, "64", "64", "10", request, problem));
+  TEST_ASSERT_FALSE(describeUpload(65 * 65 * 3, "65", "65", "10", request, problem));
+  TEST_ASSERT_FALSE(describeUpload(100, nullptr, nullptr, nullptr, request, problem));
+}
+
+void test_malformed_queries_cannot_leave_a_picture_up_forever() {
+  using igortret::display::describeUpload;
+  DisplayRequest request;
+  std::string problem;
+  for (const auto* bad : {"", "-1", "1dog", "NaN", "infinity", "1..2", "86401", "0.0001"}) {
+    TEST_ASSERT_FALSE_MESSAGE(describeUpload(3, "1", "1", bad, request, problem), bad);
+  }
+  for (const auto* bad : {"", "-1", "1.0", "1dog", "0", "99999999999999"}) {
+    TEST_ASSERT_FALSE_MESSAGE(describeUpload(3, bad, "1", "0", request, problem), bad);
+  }
+  TEST_ASSERT_FALSE(describeUpload(3, "1", nullptr, nullptr, request, problem));
+  TEST_ASSERT_TRUE(describeUpload(3, "1", "1", "0", request, problem));
+  TEST_ASSERT_TRUE(describeUpload(3, "1", "1", "86400", request, problem));
+}
+
+void test_commands_are_unambiguous_and_typed() {
+  DisplayRequest request;
+  for (const auto* body : {R"({"face":false,"text":"no"})", R"({"text":"no","color":null})",
+                           R"({"text":"no","seconds":null})", R"({"text":"no","seconds":"15"})",
+                           R"({"text":"xy\u0000z"})", R"({"text":"hi","clear":false})",
+                           R"({"text":"no","picture":null})", R"({"face":true,"seconds":20})",
+                           R"({"clear":true,"color":"#fffaaa"})", R"({"face":1})",
+                           R"({"picture":{"width":1.2,"height":1,"rgb":"AAAA"}})"}) {
+    TEST_ASSERT_FALSE_MESSAGE(read(body, request), body);
+  }
+}
+
+void test_scene_contains_only_art_direction() {
+  DisplayRequest request;
+  TEST_ASSERT_TRUE(read(R"({"scene":{"theme":"victory","seed":0}})", request));
+  TEST_ASSERT_EQUAL_STRING("scene", igortret::display::kindName(request.kind));
+  TEST_ASSERT_EQUAL_UINT32(15000, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"scene":{"theme":"support","seed":4294967295},"seconds":12})", request));
+  TEST_ASSERT_EQUAL_UINT32(12000, request.forMs);
+  TEST_ASSERT_EQUAL_UINT32(0xffffffff, request.scene.seed);
+  for (const auto* body : {R"({"scene":{"theme":"victory"}})", R"({"scene":{"theme":"missing","seed":3}})",
+                           R"({"scene":{"theme":"victory","seed":-1}})", R"({"scene":{"theme":"support","seed":1.2}})",
+                           R"({"scene":{"theme":"support","seed":1,"name":"demo"}})",
+                           R"({"scene":{"theme":"victory","seed":1},"text":"demo"})"}) {
+    TEST_ASSERT_FALSE_MESSAGE(read(body, request), body);
+  }
+}
+
+void test_both_families_of_postcards_animate_deterministically() {
+  using igortret::display::Postcard;
+  static Canvas a;
+  static Canvas b;
+  for (auto theme : {Postcard::Theme::kVictory, Postcard::Theme::kSupport}) {
+    for (unsigned n = 0; n < 6; ++n) {
+      Postcard scene{theme, n};
+      scene.paint(1000, a);
+      scene.paint(1000, b);
+      TEST_ASSERT_EQUAL_MEMORY(&a, &b, sizeof(a));
+      scene.paint(1900, b);
+      TEST_ASSERT_NOT_EQUAL(0, memcmp(&a, &b, sizeof(a)));
+      ++scene.seed;
+      scene.paint(1000, b);
+      TEST_ASSERT_NOT_EQUAL(0, memcmp(&a, &b, sizeof(a)));
+    }
+  }
+}
+
+void test_a_short_word_is_big_and_in_the_middle() {
+  TextCard card;
+  const char* word = "Привет";
+  TEST_ASSERT_TRUE(card.read(word, strlen(word)));
+  static Canvas canvas;
+  card.paint(0, Color{255, 255, 255}, canvas);
+  const Bounds bounds = boundsOf(canvas);
+  TEST_ASSERT_TRUE(bounds.right - bounds.left > 50);  // six letters of ten pixels
+  TEST_ASSERT_TRUE(bounds.bottom - bounds.top >= 10);
+  TEST_ASSERT_TRUE(bounds.left >= 1 && bounds.right <= 62);
+  TEST_ASSERT_TRUE(bounds.top > 15 && bounds.bottom < 48);
+}
+
+void test_a_word_is_made_smaller_rather_than_broken() {
+  TextCard card;
+  const char* text = "Привет, Шифу!";  // seven letters with the comma: six go in a line of the largest
+  TEST_ASSERT_TRUE(card.read(text, strlen(text)));
+  static Canvas canvas;
+  card.paint(0, Color{255, 255, 255}, canvas);
+  const Bounds bounds = boundsOf(canvas);
+  TEST_ASSERT_TRUE(bounds.bottom - bounds.top < 2 * 13);
+  // A word longer than any line has to be broken, but it is still on one screen.
+  const char* longWord = "Достопримечательность";
+  TEST_ASSERT_TRUE(card.read(longWord, strlen(longWord)));
+  TEST_ASSERT_EQUAL_UINT32(1, card.pageCount());
+}
+
+void test_lines_are_broken_between_words_and_nothing_leaves_the_screen() {
+  TextCard card;
+  const char* text = "Завтра снег и мороз, надень шапку";
+  TEST_ASSERT_TRUE(card.read(text, strlen(text)));
+  TEST_ASSERT_EQUAL_UINT32(1, card.pageCount());
+  static Canvas canvas;
+  card.paint(0, Color{255, 255, 255}, canvas);
+  TEST_ASSERT_TRUE(litPixels(canvas) > 200);
+  card.paint(5, Color{255, 255, 255}, canvas);
+  TEST_ASSERT_EQUAL_INT(0, litPixels(canvas));
+}
+
+void test_letters_the_font_lacks_are_question_marks() {
+  TextCard card;
+  const char* text = "\xF0\x9F\x98\x80";  // a smile, which the font has not got
+  TEST_ASSERT_TRUE(card.read(text, strlen(text)));
+  static Canvas canvas;
+  card.paint(0, Color{255, 255, 255}, canvas);
+  TEST_ASSERT_TRUE(litPixels(canvas) > 10);
+}
+
+}  // namespace
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_words_are_shown_for_a_while_in_a_warm_light);
+  RUN_TEST(test_colour_and_time_may_be_given);
+  RUN_TEST(test_a_long_text_turns_pages);
+  RUN_TEST(test_a_field_it_does_not_know_is_named);
+  RUN_TEST(test_what_makes_no_sense_is_refused);
+  RUN_TEST(test_base64_is_read_and_written_back);
+  RUN_TEST(test_a_small_picture_is_made_as_big_as_the_screen_allows);
+  RUN_TEST(test_a_big_picture_comes_as_a_file);
+  RUN_TEST(test_malformed_queries_cannot_leave_a_picture_up_forever);
+  RUN_TEST(test_commands_are_unambiguous_and_typed);
+  RUN_TEST(test_scene_contains_only_art_direction);
+  RUN_TEST(test_both_families_of_postcards_animate_deterministically);
+  RUN_TEST(test_a_short_word_is_big_and_in_the_middle);
+  RUN_TEST(test_a_word_is_made_smaller_rather_than_broken);
+  RUN_TEST(test_lines_are_broken_between_words_and_nothing_leaves_the_screen);
+  RUN_TEST(test_letters_the_font_lacks_are_question_marks);
+  return UNITY_END();
+}

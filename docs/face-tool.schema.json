@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "animate_igortret",
+  "description": "Один POST /api/face в доверенной домашней сети, без административных настроек.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      },
+      "description": "Положение лица: x вправо, y вниз. [0,0] — центр."
+    },
+    "size": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.6,
+      "description": "Масштаб лица; обычный размер — 1."
+    },
+    "look": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      },
+      "description": "Направление взгляда, а не положение на панели."
+    },
+    "mood": {
+      "type": "string",
+      "enum": [
+        "calm",
+        "happy",
+        "laughing",
+        "listening",
+        "thinking",
+        "surprised",
+        "sad",
+        "grumpy",
+        "winking",
+        "tender",
+        "sleepy",
+        "asleep"
+      ]
+    },
+    "gesture": {
+      "type": "string",
+      "enum": [
+        "nod",
+        "shake",
+        "wink",
+        "jump",
+        "peek",
+        "wander"
+      ]
+    },
+    "morph": {
+      "type": "string",
+      "enum": [
+        "mask",
+        "boy"
+      ],
+      "description": "Плавно сменить облик за over секунд."
+    },
+    "wear": {
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "hat",
+          "crown",
+          "glasses",
+          "bowtie"
+        ]
+      },
+      "not": {
+        "allOf": [
+          {
+            "contains": {
+              "const": "hat"
+            }
+          },
+          {
+            "contains": {
+              "const": "crown"
+            }
+          }
+        ]
+      },
+      "description": "Вся одежда целиком. Пустой список снимает всё; отсутствие поля ничего не меняет."
+    },
+    "over": {
+      "type": "number",
+      "minimum": 0.15,
+      "maximum": 8,
+      "default": 0.75,
+      "description": "Секунды на движение, жест или морф."
+    },
+    "for": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 86400
+    },
+    "say": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "show": {
+      "const": true,
+      "description": "Явно занять экран. Не указывать для фонового состояния."
+    },
+    "acts": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "description": "Положение лица: x вправо, y вниз. [0,0] — центр."
+          },
+          "size": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 1.6,
+            "description": "Масштаб лица; обычный размер — 1."
+          },
+          "look": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "description": "Направление взгляда, а не положение на панели."
+          },
+          "mood": {
+            "type": "string",
+            "enum": [
+              "calm",
+              "happy",
+              "laughing",
+              "listening",
+              "thinking",
+              "surprised",
+              "sad",
+              "grumpy",
+              "winking",
+              "tender",
+              "sleepy",
+              "asleep"
+            ]
+          },
+          "gesture": {
+            "type": "string",
+            "enum": [
+              "nod",
+              "shake",
+              "wink",
+              "jump",
+              "peek",
+              "wander"
+            ]
+          },
+          "morph": {
+            "type": "string",
+            "enum": [
+              "mask",
+              "boy"
+            ],
+            "description": "Плавно сменить облик за over секунд."
+          },
+          "wear": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "hat",
+                "crown",
+                "glasses",
+                "bowtie"
+              ]
+            },
+            "not": {
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "hat"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "crown"
+                  }
+                }
+              ]
+            },
+            "description": "Вся одежда целиком. Пустой список снимает всё; отсутствие поля ничего не меняет."
+          },
+          "over": {
+            "type": "number",
+            "minimum": 0.15,
+            "maximum": 8,
+            "default": 0.75,
+            "description": "Секунды на движение, жест или морф."
+          },
+          "hold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "default": 0.35
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "at"
+            ]
+          },
+          {
+            "required": [
+              "size"
+            ]
+          },
+          {
+            "required": [
+              "look"
+            ]
+          },
+          {
+            "required": [
+              "mood"
+            ]
+          },
+          {
+            "required": [
+              "gesture"
+            ]
+          },
+          {
+            "required": [
+              "morph"
+            ]
+          },
+          {
+            "required": [
+              "wear"
+            ]
+          }
+        ]
+      },
+      "description": "Сыграть шаги один раз; [] — отмена и домой."
+    }
+  },
+  "dependentRequired": {
+    "for": [
+      "mood"
+    ]
+  },
+  "anyOf": [
+    {
+      "required": [
+        "at"
+      ]
+    },
+    {
+      "required": [
+        "size"
+      ]
+    },
+    {
+      "required": [
+        "look"
+      ]
+    },
+    {
+      "required": [
+        "mood"
+      ]
+    },
+    {
+      "required": [
+        "gesture"
+      ]
+    },
+    {
+      "required": [
+        "morph"
+      ]
+    },
+    {
+      "required": [
+        "wear"
+      ]
+    },
+    {
+      "required": [
+        "acts"
+      ]
+    },
+    {
+      "required": [
+        "say"
+      ]
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "acts"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "at"
+              ]
+            },
+            {
+              "required": [
+                "size"
+              ]
+            },
+            {
+              "required": [
+                "look"
+              ]
+            },
+            {
+              "required": [
+                "mood"
+              ]
+            },
+            {
+              "required": [
+                "gesture"
+              ]
+            },
+            {
+              "required": [
+                "morph"
+              ]
+            },
+            {
+              "required": [
+                "wear"
+              ]
+            },
+            {
+              "required": [
+                "over"
+              ]
+            },
+            {
+              "required": [
+                "for"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "over"
+        ]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": [
+              "at"
+            ]
+          },
+          {
+            "required": [
+              "size"
+            ]
+          },
+          {
+            "required": [
+              "look"
+            ]
+          },
+          {
+            "required": [
+              "mood"
+            ]
+          },
+          {
+            "required": [
+              "gesture"
+            ]
+          },
+          {
+            "required": [
+              "morph"
+            ]
+          },
+          {
+            "required": [
+              "wear"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
