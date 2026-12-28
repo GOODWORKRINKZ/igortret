@@ -61,8 +61,8 @@ static constexpr uint32_t kEyesBaud = 115200;
 
 // Estimated LED current only, not an overcurrent or thermal protection circuit.
 // The panels and controllers require regulated 5 V, never the raw voltage of a PD trigger.
-static constexpr uint32_t kFullWhiteMilliamps = 8000;
-static constexpr uint32_t kMaxMilliamps = 2200;
+static constexpr uint16_t kFullWhiteMilliamps = 8000;
+static constexpr uint16_t kMaxMilliamps = 2200;
 
 // The loudness of the voice comes here, see README.
 static constexpr uint16_t kVoicePort = 4050;
