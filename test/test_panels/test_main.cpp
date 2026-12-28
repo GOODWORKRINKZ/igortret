@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include <stdio.h>
+
 #include <vector>
 
 #include "PanelCheck.h"
@@ -141,18 +143,89 @@ void test_a_dark_picture_keeps_its_brightness() {
   constexpr uint32_t kPixels = 4096;
   const uint32_t quarter = kPixels * 3 * 255 / 4;
   TEST_ASSERT_EQUAL_UINT8(255, budget.allow(quarter, kPixels, 255));
-  TEST_ASSERT_UINT32_WITHIN(20, 2000, budget.milliamps());
+  TEST_ASSERT_EQUAL_UINT32(2000, budget.milliamps());
 }
 
 void test_a_bright_one_is_dimmed_as_much_as_it_takes() {
   PowerBudget budget(8000, 3000);
   constexpr uint32_t kPixels = 4096;
   const uint32_t white = kPixels * 3 * 255;
-  TEST_ASSERT_UINT8_WITHIN(1, 95, budget.allow(white, kPixels, 255));
-  TEST_ASSERT_EQUAL_UINT32(3000, budget.milliamps());
-  TEST_ASSERT_UINT8_WITHIN(1, 95, budget.allow(white, kPixels, 128));
+  TEST_ASSERT_EQUAL_UINT8(95, budget.allow(white, kPixels, 255));
+  TEST_ASSERT_EQUAL_UINT32(2980, budget.milliamps());
+  TEST_ASSERT_EQUAL_UINT8(95, budget.allow(white, kPixels, 128));
   TEST_ASSERT_EQUAL_UINT8(60, budget.allow(white, kPixels, 60));
   TEST_ASSERT_EQUAL_UINT8(255, budget.allow(0, 0, 255));
+}
+
+void test_a_fraction_of_a_milliamp_above_the_limit_is_not_rounded_away() {
+  constexpr uint16_t pixels = 4096;
+  PowerBudget budget(8000, 2200);
+  // 2245 white pixels on a black canvas at brightness 128 ask for about 2200.98 mA.
+  TEST_ASSERT_EQUAL_UINT8(127, budget.allow(2245U * 3U * 255U, pixels, 128));
+}
+
+void test_an_exactly_affordable_frame_is_not_dimmed() {
+  PowerBudget budget(8000, 2200);
+  constexpr uint32_t boundary = 861696;  // RGB channel sum at exactly 2200 mA at brightness 255.
+  TEST_ASSERT_EQUAL_UINT8(255, budget.allow(boundary - 1, 4096, 255));
+  TEST_ASSERT_EQUAL_UINT8(255, budget.allow(boundary, 4096, 255));
+  TEST_ASSERT_EQUAL_UINT32(2200, budget.milliamps());
+  TEST_ASSERT_EQUAL_UINT8(254, budget.allow(boundary + 1, 4096, 255));
+}
+
+void test_the_report_uses_the_brightness_sent_to_the_panels() {
+  PowerBudget budget(8000, 2200);
+  const uint32_t allWhite = 3U * 255U * 4096U;
+  TEST_ASSERT_EQUAL_UINT8(70, budget.allow(allWhite, 4096, 255));
+  TEST_ASSERT_EQUAL_UINT32(2196, budget.milliamps());
+  TEST_ASSERT_EQUAL_UINT8(61, budget.allow(0, 4096, 61));
+  TEST_ASSERT_EQUAL_UINT32(0, budget.milliamps());
+}
+
+void test_a_zero_budget_does_not_pass_a_dim_but_nonblack_frame() {
+  PowerBudget budget(8000, 0);
+  TEST_ASSERT_EQUAL_UINT8(0, budget.allow(1, 4096, 255));
+  TEST_ASSERT_EQUAL_UINT32(0, budget.milliamps());
+  TEST_ASSERT_EQUAL_UINT8(255, budget.allow(0, 4096, 255));
+  TEST_ASSERT_EQUAL_UINT8(0, budget.allow(128, 4096, 0));
+  PowerBudget noLoad(0, 0);
+  TEST_ASSERT_EQUAL_UINT8(255, noLoad.allow(765, 1, 255));
+  TEST_ASSERT_EQUAL_UINT32(0, noLoad.milliamps());
+}
+
+void test_every_panel_fill_and_brightness_get_the_brightest_affordable_level() {
+  constexpr uint16_t pixels = 4096;
+  constexpr uint32_t fullCurrent = 8000;
+  constexpr uint32_t limit = 2200;
+  PowerBudget budget(fullCurrent, limit);
+  // Oracle in physical terms: each lit pixel is fully white. Check both the inequality and
+  // the *next* level, rather than duplicating allow()'s calculation of a brightness.
+  for (uint32_t lit = 0; lit <= pixels; ++lit) {
+    for (unsigned requested = 0; requested <= 255; ++requested) {
+      const unsigned got = budget.allow(765U * lit, pixels, static_cast<uint8_t>(requested));
+      const uint64_t load = uint64_t(fullCurrent) * lit * got;
+      const uint64_t oneLevel = uint64_t(fullCurrent) * lit;
+      constexpr uint64_t denom = uint64_t(pixels) * 255;
+      if (got > requested || load > limit * denom || (got < requested && load + oneLevel <= limit * denom) ||
+          budget.milliamps() != load / denom) {
+        char message[96];
+        snprintf(message, sizeof(message), "white pixels=%lu, requested=%u, applied=%u",
+                 static_cast<unsigned long>(lit), requested, got);
+        TEST_FAIL_MESSAGE(message);
+      }
+    }
+  }
+}
+
+void test_the_largest_supported_canvas_and_ratings_keep_their_precision() {
+  constexpr uint16_t pixels = UINT16_MAX;
+  const uint32_t allWhite = 3U * 255U * pixels;
+  PowerBudget uncut(UINT16_MAX, UINT16_MAX);
+  TEST_ASSERT_EQUAL_UINT8(255, uncut.allow(allWhite, pixels, 255));
+  TEST_ASSERT_EQUAL_UINT32(65535, uncut.milliamps());
+  PowerBudget capped(UINT16_MAX, 32767);
+  TEST_ASSERT_EQUAL_UINT8(127, capped.allow(allWhite, pixels, 255));
+  TEST_ASSERT_EQUAL_UINT32(32639, capped.milliamps());
 }
 
 }  // namespace
@@ -169,5 +242,11 @@ int main(int, char**) {
   RUN_TEST(test_the_check_shows_pure_colours_and_the_same_on_both_panels);
   RUN_TEST(test_a_dark_picture_keeps_its_brightness);
   RUN_TEST(test_a_bright_one_is_dimmed_as_much_as_it_takes);
+  RUN_TEST(test_a_fraction_of_a_milliamp_above_the_limit_is_not_rounded_away);
+  RUN_TEST(test_an_exactly_affordable_frame_is_not_dimmed);
+  RUN_TEST(test_the_report_uses_the_brightness_sent_to_the_panels);
+  RUN_TEST(test_a_zero_budget_does_not_pass_a_dim_but_nonblack_frame);
+  RUN_TEST(test_every_panel_fill_and_brightness_get_the_brightest_affordable_level);
+  RUN_TEST(test_the_largest_supported_canvas_and_ratings_keep_their_precision);
   return UNITY_END();
 }
