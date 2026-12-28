@@ -1,6 +1,7 @@
 #include "face/BoyPainter.h"
 
 #include "face/Distance.h"
+#include "face/Wardrobe.h"
 
 #include <math.h>
 
@@ -139,8 +140,10 @@ void paintStrand(const Strand& strand, const Layout& layout, float sway, Canvas&
 
 void paintHead(const Instant& instant, const Layout& layout, Canvas& canvas) {
   canvas.ellipse(layout.place(0.0f, -9.0f, kDepthHair), layout.scale({26.8f, 18.5f}), kHairShade);
-  for (const Strand& strand : kBackStrands) {
-    paintStrand(strand, layout, instant.sway, canvas);
+  // Under a hat the tufts on top lie flat; the sides still hang out below the brim.
+  const int strands = (instant.wear & kHat) ? 2 : static_cast<int>(sizeof(kBackStrands) / sizeof(kBackStrands[0]));
+  for (int i = 0; i < strands; ++i) {
+    paintStrand(kBackStrands[i], layout, instant.sway, canvas);
   }
   const float raised = instant.pose[kEars];
   for (const Side& side : kSides) {

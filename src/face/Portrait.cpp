@@ -56,6 +56,46 @@ Rig portraitRig(const Instant& f, bool boy) {
   return rig;
 }
 
+Point portraitPoint(const Instant& f, bool boy, Point p, float depth) {
+  const float roll = f.pose[kHeadTilt] / 26.0f;
+  if (boy) {
+    const float x = p.x - 31.5f, y = p.y - 36.5f;
+    return {31.5f + x - y * roll + depth * 3.4f * f.turn.x,
+            36.5f + y + x * roll + depth * (2.4f * f.turn.y + 0.5f * f.breath)};
+  }
+  const float yaw = f.turn.x * 0.52f, pitch = f.turn.y * 0.26f;
+  const float x = (p.x - 31.5f) * cosf(yaw) + 25.96f * depth * sinf(yaw);
+  const float y = (p.y - 31.5f) * cosf(pitch) + 25.96f * depth * sinf(pitch) + 0.26f * f.breath;
+  return {31.5f + x - y * roll, 31.5f + y + x * roll};
+}
+
+HatFit hatFit(const Instant& f) {
+  // The outline of the mask moves as if it were 0.31 behind the neck, its forehead 0.096 in front.
+  const float narrow = cosf(f.turn.x * 0.52f);
+  Point maskBrim = portraitPoint(f, false, {31.5f, 18.0f}, -0.31f);
+  maskBrim.y = portraitPoint(f, false, {31.5f, 18.0f}, 0.096f).y;
+  const Point maskTop = portraitPoint(f, false, {31.5f, 4.0f}, -0.31f);
+  // The boy's hair is one layer; whatever stuck up out of it lies under the crown.
+  Point boyBrim = portraitPoint(f, true, {31.5f, 14.5f}, 0.62f);
+  Point boyTop = portraitPoint(f, true, {31.5f, 2.0f}, 0.62f);
+  const float slide = (1.0f - f.presence) * 150.0f * 0.62f;
+  boyBrim.y += slide;
+  boyTop.y += slide;
+  const float t = f.boy;
+  const auto onPanel = [&f](Point p) {
+    return Point{31.5f + 32.0f * f.at.x + f.size * (p.x - 31.5f), 31.5f + 32.0f * f.at.y + f.size * (p.y - 31.5f)};
+  };
+  HatFit fit;
+  fit.brim = onPanel({lerp(maskBrim.x, boyBrim.x, t), lerp(maskBrim.y, boyBrim.y, t)});
+  fit.top = onPanel({lerp(maskTop.x, boyTop.x, t), lerp(maskTop.y, boyTop.y, t)});
+  fit.base = f.size * lerp(19.0f * narrow, 22.0f, t);
+  fit.crest = f.size * lerp(14.5f * narrow, 17.0f, t);
+  fit.brimHalf = f.size * lerp(25.5f * narrow, 28.0f, t);
+  fit.roll = f.pose[kHeadTilt] / 26.0f;
+  fit.size = f.size;
+  return fit;
+}
+
 Rig blendedRig(const Rig& a, const Rig& b, float t) {
   Rig result;
   result.roll = lerp(a.roll, b.roll, t);

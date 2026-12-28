@@ -228,6 +228,48 @@ void test_every_accessory_is_visible_moves_with_the_face_and_vanishes_when_empty
   }
 }
 
+void test_the_hat_is_pulled_down_over_the_top_of_either_head_and_leaves_the_eyes_alone() {
+  struct Placement {
+    float turnX, turnY, size, atX, atY;
+  };
+  const Placement placements[] = {{0, 0, 1, 0, 0},     {-1, 0, 1, 0, 0},    {1, 0, 1, 0, 0},
+                                  {0, -0.9f, 1, 0, 0}, {0, 0.9f, 1, 0, 0},  {0.4f, 0.2f, 0.7f, -0.3f, 0.2f}};
+  const auto lit = [](Color c, int least) { return c.r + c.g + c.b > least; };
+  for (Painter* painter : {static_cast<Painter*>(&mask), static_cast<Painter*>(&boy)}) {
+    for (const Placement& placement : placements) {
+      Instant f;
+      f.mist = 0.0f;
+      f.boy = painter == &boy ? 1.0f : 0.0f;
+      f.turn = {placement.turnX, placement.turnY};
+      f.size = placement.size;
+      f.at = {placement.atX, placement.atY};
+      painter->paint(f, canvas);
+      const Canvas bare = canvas;
+      f.wear = kHat;
+      canvas.fill({0, 0, 0});
+      drawWardrobe(f, canvas);
+      const Canvas hatAlone = canvas;
+      painter->paint(f, canvas);
+      drawWardrobe(f, canvas);
+      const HatFit fit = hatFit(f);
+      int showing = 0;
+      int changedBelow = 0;
+      for (int y = 0; y < Canvas::kSize; ++y) {
+        for (int x = 0; x < Canvas::kSize; ++x) {
+          if (y <= fit.brim.y - 2.0f && lit(canvas.at(x, y), 70) && !lit(hatAlone.at(x, y), 20)) ++showing;
+          const Color now = canvas.at(x, y);
+          const Color before = bare.at(x, y);
+          if (y >= fit.brim.y + 3.5f * fit.size + 1.5f && (now.r != before.r || now.g != before.g || now.b != before.b))
+            ++changedBelow;
+        }
+      }
+      TEST_ASSERT_TRUE_MESSAGE(showing <= 3, "the head shows above the brim");
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, changedBelow, "the hat reaches the eyes");
+      TEST_ASSERT_TRUE(fit.top.y < fit.brim.y - 8.0f * fit.size);
+    }
+  }
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -244,5 +286,6 @@ int main(int, char**) {
   RUN_TEST(test_both_faces_change_size_without_a_second_framebuffer);
   RUN_TEST(test_a_morph_moves_a_single_eye_through_the_middle_rather_than_dissolving_two_eyes);
   RUN_TEST(test_every_accessory_is_visible_moves_with_the_face_and_vanishes_when_empty);
+  RUN_TEST(test_the_hat_is_pulled_down_over_the_top_of_either_head_and_leaves_the_eyes_alone);
   return UNITY_END();
 }

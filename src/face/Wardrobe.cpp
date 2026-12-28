@@ -55,18 +55,42 @@ struct Mount {
   }
 };
 
-void hat(Mount m) {
-  m.roll -= 0.10f;
-  const Point crown[] = {{-15, 0}, {-11.5f, -10.5f}, {-8, -13}, {7, -13.5f}, {10, -11}, {14, -1}};
-  const Point top[] = {{-10, -10.8f}, {-7.5f, -12.2f}, {7, -12.7f}, {3, -10.7f}, {-4, -9.7f}};
-  const Point band[] = {{-12, -4.2f}, {11.2f, -4.8f}, {12.5f, -1}, {-13, -0.3f}};
-  m.patch(crown, {26, 99, 116});
-  m.patch(top, {70, 157, 159});
-  m.patch(band, {229, 133, 70});
-  const Point brim[] = {{-25, -1.2f}, {22, -2.1f}, {25, -0.9f}, {21.5f, 0.9f}, {10, 2.8f}, {-16, 3}, {-23, 1.3f}};
-  m.patch(brim, {34, 106, 123});
-  m.line({-22, -0.3f}, {12, -1.2f}, 1.1f, {82, 173, 170});
-  m.dot({6.9f, -3}, 1.5f, 1.3f, {255, 213, 122});
+void hat(const Instant& f, Canvas& out, float alpha) {
+  const HatFit fit = hatFit(f);
+  const float norm = 1.0f / sqrtf(1.0f + fit.roll * fit.roll);
+  const Point across{norm, fit.roll * norm};
+  const Point down{-fit.roll * norm, norm};
+  // (u, s): u from -1 to 1 across the crown, s from 0 at the brim to 1 at the top.
+  const auto onCrown = [&](float u, float s) {
+    const float half = u * (fit.base + (fit.crest - fit.base) * s);
+    return Point{fit.brim.x + (fit.top.x - fit.brim.x) * s + across.x * half,
+                 fit.brim.y + (fit.top.y - fit.brim.y) * s + across.y * half};
+  };
+  const Mount plain{{0, 0}, 1, 0, alpha, out};
+  const Point crown[] = {onCrown(-1, 0), onCrown(-1, 0.8f), onCrown(-0.88f, 0.97f), onCrown(-0.6f, 1.03f),
+                         onCrown(0, 1.06f), onCrown(0.6f, 1.03f), onCrown(0.88f, 0.97f), onCrown(1, 0.8f),
+                         onCrown(1, 0)};
+  plain.patch(crown, {24, 94, 112});
+  const Point sheen[] = {onCrown(-0.84f, 0.3f), onCrown(-0.84f, 0.78f), onCrown(-0.7f, 0.93f),
+                         onCrown(-0.52f, 0.93f), onCrown(-0.52f, 0.3f)};
+  plain.patch(sheen, {48, 136, 148});
+  const float height = sqrtf((fit.top.x - fit.brim.x) * (fit.top.x - fit.brim.x) + (fit.top.y - fit.brim.y) * (fit.top.y - fit.brim.y));
+  const float band = std::min(0.3f, 2.6f * fit.size / std::max(1.0f, height));
+  const Point ribbon[] = {onCrown(-1, 0), onCrown(-1, band), onCrown(1, band), onCrown(1, 0)};
+  plain.patch(ribbon, {228, 128, 60});
+  // The brim is seen nearly edge on: a shallow arc, its ends a little higher than the front.
+  constexpr int kPoints = 9;
+  Point brim[kPoints];
+  Point edge[kPoints];
+  for (int i = 0; i < kPoints; ++i) {
+    const float u = -1.0f + 2.0f * i / (kPoints - 1);
+    const float x = u * fit.brimHalf;
+    const float sag = fit.size * (0.9f * (1.0f - u * u) - 0.3f);
+    brim[i] = {fit.brim.x + across.x * x + down.x * sag, fit.brim.y + across.y * x + down.y * sag};
+    edge[i] = {brim[i].x - down.x * 0.75f * fit.size, brim[i].y - down.y * 0.75f * fit.size};
+  }
+  out.stroke(brim, kPoints, 2.6f * fit.size, 2.6f * fit.size, {17, 68, 86}, alpha);
+  out.stroke(edge + 1, 4, 0.9f * fit.size, 0.9f * fit.size, {70, 156, 164}, 0.85f * alpha);
 }
 
 void crown(const Mount& m) {
@@ -147,7 +171,7 @@ void drawWardrobe(const Instant& f, Canvas& out) {
                  f.size * ratio, rig.roll, alpha, out};
   };
   const Mount head = mount(2, 0, 0.62f, 0.87f + 0.18f * f.boy);
-  if (f.wear & kHat) hat(head);
+  if (f.wear & kHat) hat(f, out, alpha);
   if (f.wear & kCrown) crown(head);
   if (f.wear & kGlasses) glasses(mount(3, 0, 1.0f, 1), rig.rows[3].halfEyes);
   if (f.wear & kBowtie) bowtie(mount(6, -1.5f, 0.5f, 0.82f + 0.16f * f.boy));
