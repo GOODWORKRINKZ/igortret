@@ -39,16 +39,6 @@ jobs:
       - name: Build the firmware
         run: pio run -e igortret-dev -e igortret-release
 
-      # The camera is another chip with a firmware of its own.
-      - name: Run the tests of the eyes
-        run: |
-          pio test -d eyes -e eyes-native
-          pip install "pytest>=8,<10"
-          python -m pytest eyes/tools -q
-
-      - name: Build the eyes
-        run: pio run -d eyes -e igortret-s3-ov3660 -e igortret-s3-ov3660-usb -e freenove-s3-n16r8
-
   eyes-camera:
     runs-on: ubuntu-latest
     steps:
@@ -61,11 +51,13 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio==6.1.18
 
-      - name: Check the eyes acceptance tool using only loopback and virtual time
-        run: python -m unittest discover -s eyes/tools -p 'test_check_link.py' -v
+      - name: Check the tools of the eyes using only loopback and virtual time
+        run: |
+          pip install "pytest>=8,<10"
+          python -m pytest eyes/tools -v
 
       - name: Check the camera reports against the display decoder
         run: pio test -d eyes -e eyes-native
 
-      - name: Build the Igortret OV3660 and reference ESP32-S3 cameras (no upload)
-        run: pio run -d eyes -e igortret-s3-ov3660 -e freenove-s3-n16r8
+      - name: Build the Igortret OV3660 and reference ESP32-S3 cameras and the bench builds (no upload)
+        run: pio run -d eyes -e igortret-s3-ov3660 -e igortret-s3-ov3660-usb -e freenove-s3-n16r8 -e s3-replay
