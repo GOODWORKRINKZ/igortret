@@ -111,6 +111,9 @@ curl -X POST http://igortret.local/api/display -H 'Content-Type: application/jso
 [`include/EyesProtocol.h`](include/EyesProtocol.h): `P x y size` — кто-то есть и где, `N` — никого, `H` — камера
 включилась. Лицо поворачивается и смотрит на человека.
 
+Для проверок рамки без глаз — [`tools/eye_probe`](tools/eye_probe/README.md): та же плата S3 отдаёт снимок по USB,
+а `eye.py` снимает экран и шлёт ему штатные команды. Это не прошивка глаз: глаза ставят поверх.
+
 ## Ещё
 
 - [`docs/fonts.md`](docs/fonts.md) — откуда буквы; таблицы делает `scripts/make_fonts.py`.
