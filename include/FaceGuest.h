@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "EyesProtocol.h"
 #include "FaceRequest.h"
 #include "Guest.h"
 #include "display/DisplayRequest.h"
@@ -50,6 +51,8 @@ class FaceGuest final : public lamp::Guest {
   void showCheck(uint32_t nowMs);
   void countFrame(uint32_t nowMs);
   void listenToEyes(uint32_t nowMs);
+  // False when the line was not from the camera.
+  bool heed(const EyesReport& report, uint32_t nowMs);
   void listenToVoice(uint32_t nowMs);
   void listenToCable(uint32_t nowMs);
 
