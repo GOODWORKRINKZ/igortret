@@ -53,25 +53,19 @@ float ellipseDistance(Point point, Point radii) {
 }
 
 void Canvas::fill(Color color) {
-  std::fill(pixels_, pixels_ + kSize * kSize, color);
+  for (int i = 0; i < kPixels; ++i) put(i, color);
 }
 
 void Canvas::dim(float share) {
-  for (Color& pixel : pixels_) {
-    pixel = mix(Color{0, 0, 0}, pixel, share);
-  }
+  for (int i = 0; i < kPixels; ++i) put(i, mix(Color{0, 0, 0}, get(i), share));
 }
 
 void Canvas::blend(int x, int y, Color color, float cover) {
   if (x < 0 || y < 0 || x >= kSize || y >= kSize || cover <= 0.0f) {
     return;
   }
-  Color& pixel = pixels_[y * kSize + x];
-  pixel = cover >= 1.0f ? color : mix(pixel, color, cover);
-}
-
-Color Canvas::at(int x, int y) const {
-  return pixels_[y * kSize + x];
+  const int index = y * kSize + x;
+  put(index, cover >= 1.0f ? color : mix(get(index), color, cover));
 }
 
 void Canvas::ellipse(Point center, Point radii, Color color, float cover) {
