@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "display/DisplayRequest.h"
+#include "display/NewYear.h"
 #include "display/TextCard.h"
 
 using igortret::display::DisplayRequest;
@@ -236,6 +237,114 @@ void test_both_families_of_postcards_animate_deterministically() {
   }
 }
 
+void test_the_night_of_the_new_year_may_be_asked_for() {
+  using igortret::display::Postcard;
+  DisplayRequest request;
+  TEST_ASSERT_TRUE(read(R"({"scene":{"theme":"newyear","seed":7}})", request));
+  TEST_ASSERT_TRUE(request.scene.theme == Postcard::Theme::kNewYear);
+  TEST_ASSERT_EQUAL_UINT32(0, request.scene.countdownMs);
+  TEST_ASSERT_EQUAL_UINT32(60000, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"scene":{"theme":"newyear","seed":7,"countdown":10}})", request));
+  TEST_ASSERT_EQUAL_UINT32(10000, request.scene.countdownMs);
+  TEST_ASSERT_EQUAL_UINT32(70000, request.forMs);
+  TEST_ASSERT_TRUE(read(R"({"scene":{"theme":"newyear","seed":7,"countdown":99},"seconds":20})", request));
+  TEST_ASSERT_EQUAL_UINT32(20000, request.forMs);
+  for (const auto* body : {R"({"scene":{"theme":"victory","seed":7,"countdown":10}})",
+                           R"({"scene":{"theme":"newyear","seed":7,"countdown":100}})",
+                           R"({"scene":{"theme":"newyear","seed":7,"countdown":-1}})",
+                           R"({"scene":{"theme":"newyear","seed":7,"countdown":1.5}})",
+                           R"({"scene":{"theme":"newyear","countdown":5}})"}) {
+    TEST_ASSERT_FALSE_MESSAGE(read(body, request), body);
+  }
+}
+
+std::tm wallAt(int year, int month, int day, int hour, int minute, int second) {
+  std::tm wall = {};
+  wall.tm_year = year - 1900;
+  wall.tm_mon = month - 1;
+  wall.tm_mday = day;
+  wall.tm_hour = hour;
+  wall.tm_min = minute;
+  wall.tm_sec = second;
+  return wall;
+}
+
+void test_the_frame_knows_when_to_greet() {
+  using igortret::display::isNewYearNear;
+  int32_t until = 0;
+  uint16_t year = 0;
+  TEST_ASSERT_FALSE(isNewYearNear(wallAt(2026, 12, 31, 23, 58, 59), 999, until, year));
+  TEST_ASSERT_TRUE(isNewYearNear(wallAt(2026, 12, 31, 23, 59, 0), 0, until, year));
+  TEST_ASSERT_EQUAL_INT32(60000, until);
+  TEST_ASSERT_EQUAL_UINT16(2027, year);
+  TEST_ASSERT_TRUE(isNewYearNear(wallAt(2026, 12, 31, 23, 59, 59), 250, until, year));
+  TEST_ASSERT_EQUAL_INT32(750, until);
+  TEST_ASSERT_TRUE(isNewYearNear(wallAt(2027, 1, 1, 0, 0, 0), 0, until, year));
+  TEST_ASSERT_EQUAL_INT32(0, until);
+  TEST_ASSERT_EQUAL_UINT16(2027, year);
+  TEST_ASSERT_TRUE(isNewYearNear(wallAt(2027, 1, 1, 0, 4, 59), 999, until, year));
+  TEST_ASSERT_EQUAL_INT32(-299999, until);
+  TEST_ASSERT_FALSE(isNewYearNear(wallAt(2027, 1, 1, 0, 5, 0), 0, until, year));
+  for (const auto& wall : {wallAt(2026, 12, 30, 23, 59, 30), wallAt(2026, 12, 31, 11, 59, 30), wallAt(2027, 1, 2, 0, 1, 0),
+                           wallAt(2027, 2, 1, 0, 1, 0), wallAt(2026, 11, 30, 23, 59, 30), wallAt(2027, 1, 1, 12, 1, 0)}) {
+    TEST_ASSERT_FALSE(isNewYearNear(wall, 0, until, year));
+  }
+}
+
+// The sum of light in a part of the picture.
+int lightIn(const Canvas& canvas, int left, int top, int right, int bottom) {
+  int light = 0;
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      const Color color = canvas.at(x, y);
+      light += color.r + color.g + color.b;
+    }
+  }
+  return light;
+}
+
+void test_the_old_year_is_counted_and_the_new_one_is_written_in_the_sky() {
+  static Canvas a;
+  static Canvas b;
+  igortret::display::NewYear night;
+  night.seed = 7;
+  night.countdownMs = 12000;
+  night.year = 2027;
+  igortret::display::NewYear unknown = night;
+  unknown.year = 0;
+
+  // Nobody knows the new year before it comes: the picture is the same until then.
+  night.paint(500, a);
+  unknown.paint(500, b);
+  TEST_ASSERT_EQUAL_MEMORY(&a, &b, sizeof(a));
+  // The last ten seconds are twice as large.
+  const int twelve = lightIn(a, 12, 0, 52, 27);
+  night.paint(2500, b);
+  TEST_ASSERT_TRUE(lightIn(b, 12, 0, 52, 27) > twelve + 60000);
+
+  // Two seconds later the sparks stand as digits; without a date there is only the sky there.
+  night.paint(14000, a);
+  unknown.paint(14000, b);
+  TEST_ASSERT_TRUE(lightIn(a, 12, 1, 52, 20) > lightIn(b, 12, 1, 52, 20) + 40000);
+  night.paint(14000, b);
+  TEST_ASSERT_EQUAL_MEMORY(&a, &b, sizeof(a));
+  // The land is not touched by what happens above it.
+  TEST_ASSERT_TRUE(lightIn(a, 0, 58, 64, 64) > 64 * 6 * 250);
+}
+
+void test_any_moment_of_the_night_can_be_painted() {
+  static Canvas canvas;
+  for (const uint32_t seed : {0U, 7U, 0xffffffffU}) {
+    igortret::display::NewYear night;
+    night.seed = seed;
+    night.year = 2027;
+    night.countdownMs = 99000;
+    for (uint32_t ms = 0; ms < 160000; ms += 730) night.paint(ms, canvas);
+    night.paint(24U * 3600U * 1000U, canvas);
+    TEST_ASSERT_TRUE(litPixels(canvas) > 3500);
+  }
+}
+
 void test_a_short_word_is_big_and_in_the_middle() {
   TextCard card;
   const char* word = "Привет";
@@ -300,6 +409,10 @@ int main(int, char**) {
   RUN_TEST(test_commands_are_unambiguous_and_typed);
   RUN_TEST(test_scene_contains_only_art_direction);
   RUN_TEST(test_both_families_of_postcards_animate_deterministically);
+  RUN_TEST(test_the_night_of_the_new_year_may_be_asked_for);
+  RUN_TEST(test_the_frame_knows_when_to_greet);
+  RUN_TEST(test_the_old_year_is_counted_and_the_new_one_is_written_in_the_sky);
+  RUN_TEST(test_any_moment_of_the_night_can_be_painted);
   RUN_TEST(test_a_short_word_is_big_and_in_the_middle);
   RUN_TEST(test_a_word_is_made_smaller_rather_than_broken);
   RUN_TEST(test_lines_are_broken_between_words_and_nothing_leaves_the_screen);

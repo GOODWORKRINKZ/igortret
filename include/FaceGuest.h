@@ -55,6 +55,9 @@ class FaceGuest final : public lamp::Guest {
   bool heed(const EyesReport& report, uint32_t nowMs);
   void listenToVoice(uint32_t nowMs);
   void listenToCable(uint32_t nowMs);
+  // On the night of the thirty-first of December the frame counts down and lets fireworks off by
+  // itself, by its own clock.
+  void greetNewYear(uint32_t nowMs);
 
   MirrorSettings settings_;
   face::Face face_;
@@ -74,6 +77,9 @@ class FaceGuest final : public lamp::Guest {
   uint32_t shownSinceMs_ = 0;
   uint32_t revision_ = 0;
   bool commandActive_ = false;
+  uint32_t calendarMs_ = 0;    // when the date was looked at
+  uint16_t greetedYear_ = 0;   // once is enough
+  bool greeting_ = false;
 
   // A staging area lives only for the duration of one HTTP request.
   std::unique_ptr<uint8_t[]> uploading_;

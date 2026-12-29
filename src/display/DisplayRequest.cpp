@@ -96,17 +96,27 @@ bool dimension(const char* value, int& out) {
 }
 
 bool readScene(JsonVariantConst value, DisplayRequest& request, std::string& problem) {
+  constexpr const char* kThemes = "scene.theme: victory, support or newyear";
   if (!value.is<JsonObjectConst>()) return refuse(problem, "scene: {theme, seed}");
-  if (!knowsAll(value.as<JsonObjectConst>(), {"theme", "seed"}, " in scene", problem)) return false;
+  if (!knowsAll(value.as<JsonObjectConst>(), {"theme", "seed", "countdown"}, " in scene", problem)) return false;
   if (!value["seed"].is<uint32_t>()) return refuse(problem, "scene.seed: unsigned 32-bit integer");
   auto theme = value["theme"].as<JsonString>();
-  if (!theme.c_str() || theme.size() != 7) return refuse(problem, "scene.theme: victory or support");
+  if (!theme.c_str() || theme.size() != 7) return refuse(problem, kThemes);
   if (!strcmp(theme.c_str(), "victory")) request.scene.theme = Postcard::Theme::kVictory;
   else if (!strcmp(theme.c_str(), "support")) request.scene.theme = Postcard::Theme::kSupport;
-  else return refuse(problem, "scene.theme: victory or support");
+  else if (!strcmp(theme.c_str(), "newyear")) request.scene.theme = Postcard::Theme::kNewYear;
+  else return refuse(problem, kThemes);
   request.scene.seed = value["seed"].as<uint32_t>();
   request.kind = DisplayRequest::Kind::kScene;
   request.forMs = 15000;  // A celebration is short even if the caller forgets a timeout.
+  const bool newYear = request.scene.theme == Postcard::Theme::kNewYear;
+  if (value.containsKey("countdown")) {
+    if (!newYear || !value["countdown"].is<uint32_t>() || value["countdown"].as<uint32_t>() > DisplayRequest::kLongestCountdown) {
+      return refuse(problem, "scene.countdown: whole seconds, 0..99, for newyear only");
+    }
+    request.scene.countdownMs = value["countdown"].as<uint32_t>() * 1000U;
+  }
+  if (newYear) request.forMs = request.scene.countdownMs + 60000U;  // three salutes and more
   return true;
 }
 

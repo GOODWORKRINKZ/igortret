@@ -54,6 +54,26 @@ void paintCaption(const char16_t* heading, face::Color color, face::Canvas& canv
   }
 }
 
+void paintSmallLine(const char16_t* words, int top, face::Color color, float cover, face::Canvas& canvas) {
+  const Font& font = kFonts[2];
+  int length = 0;
+  while (words[length]) ++length;
+  int left = (kSide - length * font.width) / 2;
+  for (int i = 0; i < length; ++i, left += font.width) {
+    const auto* bits = font.pixels + glyph(words[i]) * font.height;
+    for (int y = 0; y < font.height; ++y) {
+      for (int x = 0; x < font.width; ++x) {
+        if (bits[y] & (1U << x)) canvas.blend(left + x, top + y, color, cover);
+      }
+    }
+  }
+}
+
+uint16_t largeGlyphRow(char16_t code, int row) {
+  static_assert(kFonts[0].width == kLargeColumns && kFonts[0].height == kLargeRows, "the largest letters");
+  return kFonts[0].pixels[glyph(code) * kLargeRows + row];
+}
+
 bool TextCard::read(const char* bytes, size_t length) {
   length_ = 0;
   bool hasInk = false;
