@@ -332,6 +332,47 @@ void test_the_old_year_is_counted_and_the_new_one_is_written_in_the_sky() {
   TEST_ASSERT_TRUE(lightIn(a, 0, 58, 64, 64) > 64 * 6 * 250);
 }
 
+// How many pixels of a part of the picture are as red as a coat of Grandfather Frost.
+int redIn(const Canvas& canvas, int left, int top, int right, int bottom) {
+  int red = 0;
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      const Color color = canvas.at(x, y);
+      red += color.r > 110 && color.g < 80 && color.b < 80;
+    }
+  }
+  return red;
+}
+
+void test_grandfather_frost_comes_out_at_midnight_and_goes_on_dancing() {
+  static Canvas canvas;
+  static Canvas before;
+  igortret::display::NewYear night;
+  night.seed = 7;
+  night.year = 2027;
+  night.countdownMs = 60000;
+  // Between the tree and the house: nobody is there until the last ten seconds, except for a glance.
+  for (const uint32_t ms : {1000U, 20000U, 35000U, 49000U}) {
+    night.paint(ms, canvas);
+    TEST_ASSERT_EQUAL_INT(0, redIn(canvas, 31, 28, 42, 60));
+  }
+  for (const uint32_t ms : {27500U, 52000U, 59000U}) {
+    night.paint(ms, canvas);
+    TEST_ASSERT_TRUE(redIn(canvas, 31, 28, 42, 60) > 3);
+  }
+  // Then he is in front of everything, whole, and moves all the time until the picture is taken away.
+  for (uint32_t ms = 61000; ms < 360000; ms += 1130) {
+    night.paint(ms, before);
+    night.paint(ms + 125, canvas);
+    TEST_ASSERT_TRUE(redIn(canvas, 24, 30, 46, 62) > 60);
+    int moved = 0;
+    for (int y = 36; y < 62; ++y) {
+      for (int x = 20; x < 50; ++x) moved += canvas.at(x, y).r != before.at(x, y).r;
+    }
+    TEST_ASSERT_TRUE(moved > 40);
+  }
+}
+
 void test_any_moment_of_the_night_can_be_painted() {
   static Canvas canvas;
   for (const uint32_t seed : {0U, 7U, 0xffffffffU}) {
@@ -412,6 +453,7 @@ int main(int, char**) {
   RUN_TEST(test_the_night_of_the_new_year_may_be_asked_for);
   RUN_TEST(test_the_frame_knows_when_to_greet);
   RUN_TEST(test_the_old_year_is_counted_and_the_new_one_is_written_in_the_sky);
+  RUN_TEST(test_grandfather_frost_comes_out_at_midnight_and_goes_on_dancing);
   RUN_TEST(test_any_moment_of_the_night_can_be_painted);
   RUN_TEST(test_a_short_word_is_big_and_in_the_middle);
   RUN_TEST(test_a_word_is_made_smaller_rather_than_broken);

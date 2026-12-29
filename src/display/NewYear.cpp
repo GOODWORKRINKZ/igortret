@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "display/Moroz.h"
 #include "display/TextCard.h"
 
 #pragma GCC optimize("O3")
@@ -322,7 +323,10 @@ void NewYear::paint(uint32_t elapsedMs, Canvas& canvas) const {
   if (!old) celebrate(*this, static_cast<float>(elapsedMs - countdownMs) / 1000.0f, canvas);
   land(canvas);
   house(seconds, canvas);
+  const float since = seconds - static_cast<float>(countdownMs) / 1000.0f;
+  if (isMorozBehindTree(since)) paintMoroz(since, canvas);
   tree(seconds, canvas);
+  if (!isMorozBehindTree(since)) paintMoroz(since, canvas);
   snowfall(seed, seconds, canvas);
   if (old) countDown(countdownMs - elapsedMs, canvas);
 }
