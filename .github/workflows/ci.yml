@@ -34,7 +34,10 @@ jobs:
         run: pip install platformio==6.1.18
 
       - name: Run the tests on a computer
-        run: pio test -e native-test
+        run: |
+          pio test -e native-test
+          pip install "pytest>=8,<10"
+          python -m pytest tools -q
 
       - name: Build the firmware
         run: pio run -e igortret-dev -e igortret-release
