@@ -9,6 +9,7 @@
 #include "display/DisplayRequest.h"
 #include "display/NewYear.h"
 #include "display/TextCard.h"
+#include "display/WordBreak.h"
 
 using igortret::display::DisplayRequest;
 using igortret::display::TextCard;
@@ -34,6 +35,23 @@ int litPixels(const Canvas& canvas) {
     }
   }
   return lit;
+}
+
+std::string toUtf8(const std::u16string& text) {
+  std::string bytes;
+  for (const char16_t code : text) {
+    if (code < 0x80) {
+      bytes += static_cast<char>(code);
+    } else if (code < 0x800) {
+      bytes += static_cast<char>(0xc0 | (code >> 6));
+      bytes += static_cast<char>(0x80 | (code & 0x3f));
+    } else {
+      bytes += static_cast<char>(0xe0 | (code >> 12));
+      bytes += static_cast<char>(0x80 | ((code >> 6) & 0x3f));
+      bytes += static_cast<char>(0x80 | (code & 0x3f));
+    }
+  }
+  return bytes;
 }
 
 // The first and the last lit column and row.
@@ -425,6 +443,72 @@ void test_lines_are_broken_between_words_and_nothing_leaves_the_screen() {
   TEST_ASSERT_EQUAL_INT(0, litPixels(canvas));
 }
 
+// The word in lines of `room` places, as the screen would have it.
+std::u16string brokenAt(unsigned room, std::u16string word) {
+  std::u16string lines;
+  while (word.size() > room) {
+    std::vector<uint16_t> codes(word.begin(), word.end());
+    const auto at = igortret::display::breakWord(codes.data(), codes.size(), room, true);
+    TEST_ASSERT_TRUE(at.keep > 0 && at.keep + at.dash <= room);
+    lines += word.substr(0, at.keep) + (at.dash ? u"-" : u"") + u"/";
+    word = word.substr(at.keep);
+  }
+  return lines + word;
+}
+
+void test_a_long_word_is_broken_at_a_syllable() {
+  const struct {
+    unsigned room;
+    const char16_t* word;
+    const char16_t* lines;
+  } kWords[] = {
+      {10, u"наступающим!", u"наступаю-/щим!"}, {8, u"Поздравляем", u"Поздрав-/ляем"},
+      {10, u"понедельник", u"понедель-/ник"},   {10, u"температура", u"температу-/ра"},
+      {4, u"например", u"на-/при-/мер"},        {10, u"подъезжайте!", u"подъезжай-/те!"},
+      {10, u"сельдерюшечка", u"сельдерю-/шечка"}, {6, u"подлодка", u"под-/лодка"},
+      {8, u"«Мастерская»", u"«Мастер-/ская»"},  {8, u"воробьиный", u"воробьи-/ный"},
+      {10, u"celebration", u"celebra-/tion"},
+      {8, u"Дед-Мороз", u"Дед-/Мороз"},         {10, u"Санкт-Петербург", u"Санкт-/Петербург"},
+      {6, u"8-800-555", u"8-800-/555"},         {6, u"ррррррррр", u"ррррр-/рррр"},
+  };
+  std::u16string wrong;
+  for (const auto& sample : kWords) {
+    const std::u16string lines = brokenAt(sample.room, sample.word);
+    if (lines != sample.lines) wrong += lines + u" ";
+  }
+  TEST_ASSERT_TRUE_MESSAGE(wrong.empty(), toUtf8(wrong).c_str());
+}
+
+void test_a_short_rest_of_a_line_is_no_place_for_a_long_word() {
+  const uint16_t word[] = {u'с', u'т', u'р', u'а', u'н', u'а'};
+  const auto at = igortret::display::breakWord(word, 6, 3, false);  // «ст-рана» is not Russian
+  TEST_ASSERT_EQUAL_UINT32(0, at.keep);
+}
+
+void test_a_greeting_is_broken_as_a_person_would_break_it() {
+  // The same picture as with the lines written by hand.
+  const struct {
+    const char* text;
+    const char* lines;
+  } kCards[] = {
+      {"С наступающим!", "С насту-\nпающим!"},
+      {"Дед-Мороз", "Дед-\nМороз"},
+      {"Завтра снегопад", "Завтра\nснегопад"},
+      {"Поздравляю с Новым годом!", "Поздравляю\nс Новым\nгодом!"},
+  };
+  static Canvas broken;
+  static Canvas written;
+  for (const auto& sample : kCards) {
+    TextCard card;
+    TEST_ASSERT_TRUE(card.read(sample.text, strlen(sample.text)));
+    card.paint(0, Color{255, 255, 255}, broken);
+    TEST_ASSERT_TRUE(card.read(sample.lines, strlen(sample.lines)));
+    card.paint(0, Color{255, 255, 255}, written);
+    TEST_ASSERT_TRUE(litPixels(written) > 50);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&written, &broken, sizeof(Canvas), sample.text);
+  }
+}
+
 void test_letters_the_font_lacks_are_question_marks() {
   TextCard card;
   const char* text = "\xF0\x9F\x98\x80";  // a smile, which the font has not got
@@ -458,6 +542,9 @@ int main(int, char**) {
   RUN_TEST(test_a_short_word_is_big_and_in_the_middle);
   RUN_TEST(test_a_word_is_made_smaller_rather_than_broken);
   RUN_TEST(test_lines_are_broken_between_words_and_nothing_leaves_the_screen);
+  RUN_TEST(test_a_long_word_is_broken_at_a_syllable);
+  RUN_TEST(test_a_short_rest_of_a_line_is_no_place_for_a_long_word);
+  RUN_TEST(test_a_greeting_is_broken_as_a_person_would_break_it);
   RUN_TEST(test_letters_the_font_lacks_are_question_marks);
   return UNITY_END();
 }

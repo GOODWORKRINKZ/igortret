@@ -18,6 +18,7 @@ constexpr int kLargeRows = 20;
 uint16_t largeGlyphRow(char16_t code, int row);
 
 // A short UTF-8 message, wrapped at words and painted in the largest readable font that fits.
+// A word longer than a line is broken at a syllable, with a dash.
 class TextCard {
  public:
   static constexpr size_t kLimit = 120;
@@ -36,9 +37,13 @@ class TextCard {
   unsigned pageCount() const;
 
  private:
-  struct Line { uint8_t start; uint8_t length; };
-  // False when a word was longer than a line and had to be broken.
-  bool wrap(unsigned columns);
+  struct Line {
+    uint8_t start;
+    uint8_t length : 7;
+    uint8_t dash : 1;  // the word goes on in the next line
+  };
+  // How many times a word longer than a line had to be broken.
+  unsigned wrap(unsigned columns);
   uint16_t chars_[kLimit] = {};
   Line lines_[kLimit + 1] = {};
   unsigned length_ = 0;
