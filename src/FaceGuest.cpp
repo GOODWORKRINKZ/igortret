@@ -339,18 +339,23 @@ void FaceGuest::listenToEyes(uint32_t nowMs) {
     }
     const EyesReport report = lineLength_ <= sizeof(line_) ? readEyesLine(line_, lineLength_) : EyesReport{};
     lineLength_ = 0;
-    switch (report.kind) {
-      case EyesReport::Kind::kPerson:
-        face_.see(face::Point{report.x, report.y}, nowMs);
-        break;
-      case EyesReport::Kind::kNobody:
-      case EyesReport::Kind::kHello:
-        face_.openEyes(nowMs);
-        break;
-      case EyesReport::Kind::kNothing:
-        break;
-    }
+    heed(report, nowMs);
   }
+}
+
+bool FaceGuest::heed(const EyesReport& report, uint32_t nowMs) {
+  switch (report.kind) {
+    case EyesReport::Kind::kPerson:
+      face_.see(face::Point{report.x, report.y}, nowMs);
+      return true;
+    case EyesReport::Kind::kNobody:
+    case EyesReport::Kind::kHello:
+      face_.openEyes(nowMs);
+      return true;
+    case EyesReport::Kind::kNothing:
+      break;
+  }
+  return false;
 }
 
 void FaceGuest::listenToVoice(uint32_t nowMs) {
@@ -372,6 +377,8 @@ void FaceGuest::listenToVoice(uint32_t nowMs) {
 }
 
 // Whatever may be asked over the network may be asked over the cable as well, a line at a time.
+// The camera is heard here too: a computer with both boards on USB passes its lines on, and they
+// are not answered (eyes/tools/follow.py).
 void FaceGuest::listenToCable(uint32_t nowMs) {
   while (Serial.available() > 0) {
     const char next = static_cast<char>(Serial.read());
@@ -381,7 +388,9 @@ void FaceGuest::listenToCable(uint32_t nowMs) {
       }
       continue;
     }
-    if (cableLine_ == "frame") {
+    if (heed(readEyesLine(cableLine_.c_str(), cableLine_.size()), nowMs)) {
+      // The face shows what it has seen.
+    } else if (cableLine_ == "frame") {
       sendFrameOverCable();
     } else if (cableLine_.rfind(kDisplayWord, 0) == 0) {
       std::string body = cableLine_.substr(sizeof(kDisplayWord) - 1);

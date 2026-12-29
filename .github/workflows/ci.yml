@@ -39,6 +39,16 @@ jobs:
       - name: Build the firmware
         run: pio run -e igortret-dev -e igortret-release
 
+      # The camera is another chip with a firmware of its own.
+      - name: Run the tests of the eyes
+        run: |
+          pio test -d eyes -e eyes-native
+          pip install "pytest>=8,<10"
+          python -m pytest eyes/tools -q
+
+      - name: Build the eyes
+        run: pio run -d eyes -e igortret-s3-ov3660 -e igortret-s3-ov3660-usb -e freenove-s3-n16r8
+
   eyes-camera:
     runs-on: ubuntu-latest
     steps:
