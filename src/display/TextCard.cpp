@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include "display/GlyphTables.h"
+#include "display/WordBreak.h"
 
 namespace igortret::display {
 namespace {
@@ -92,18 +93,19 @@ bool TextCard::read(const char* bytes, size_t length) {
     chars_[length_++] = ch > 0xffff ? kMissing : static_cast<uint16_t>(ch);
   }
   if (!hasInk) return false;
-  // The largest letters with which the text is on one screen with no word broken; if some word is
-  // longer than a line, the largest with which it is on one screen at all; else the smallest,
-  // page after page.
-  int chosen = -1;
-  for (int pass = 0; pass < 2 && chosen < 0; ++pass) {
-    for (int i = 0; i < kSizes && chosen < 0; ++i) {
-      font_ = static_cast<unsigned>(i);
-      const bool whole = wrap(kSide / kFonts[i].width);
-      if ((whole || pass == 1) && pageCount() == 1) chosen = i;
+  // The largest letters with which the text is on one screen and its words are broken least of all;
+  // if it is on one screen with none of them, the smallest, page after page.
+  unsigned chosen = kSizes - 1;
+  unsigned fewest = kLimit + 1;
+  for (unsigned i = 0; i < kSizes; ++i) {
+    font_ = i;
+    const unsigned broken = wrap(kSide / kFonts[i].width);
+    if (pageCount() == 1 && broken < fewest) {
+      chosen = i;
+      fewest = broken;
     }
   }
-  font_ = static_cast<unsigned>(chosen < 0 ? kSizes - 1 : chosen);
+  font_ = chosen;
   wrap(kSide / kFonts[font_].width);
   return true;
 }
@@ -113,33 +115,41 @@ TextCard::Grid TextCard::grid(int size) {
   return Grid{static_cast<uint8_t>(kSide / font.width), static_cast<uint8_t>(kSide / font.height)};
 }
 
-bool TextCard::wrap(unsigned columns) {
+unsigned TextCard::wrap(unsigned columns) {
   lineCount_ = 0;
-  bool whole = true;
+  unsigned broken = 0;
   unsigned pos = 0;
   while (pos < length_) {
     while (pos < length_ && chars_[pos] == ' ') ++pos;
     if (pos == length_) break;
     const unsigned start = pos;
-    unsigned lastSpace = start;
-    while (pos < length_ && chars_[pos] != '\n' && pos - start < columns) {
-      if (chars_[pos] == ' ') lastSpace = pos;
-      ++pos;
-    }
-    if (pos < length_ && chars_[pos] != ' ' && chars_[pos] != '\n') {
-      if (lastSpace != start) {
-        pos = lastSpace;
-      } else {
-        whole = false;
+    unsigned end = start;
+    WordBreak tail;
+    while (true) {
+      unsigned word = end;
+      while (word < length_ && chars_[word] == ' ') ++word;
+      unsigned next = word;
+      while (next < length_ && chars_[next] != ' ' && chars_[next] != '\n') ++next;
+      if (next == word) break;
+      if (next - start <= columns) {
+        end = next;
+        continue;
       }
+      // A word that fits a line of its own waits for it. A longer one may as well begin here.
+      if (next - word > columns && word - start < columns) {
+        tail = breakWord(chars_ + word, next - word, columns - (word - start), word == start);
+      }
+      if (tail.keep > 0) end = word + tail.keep;
+      broken += tail.torn ? 1 : 0;
+      break;
     }
-    unsigned end = pos;
-    while (end > start && chars_[end - 1] == ' ') --end;
-    lines_[lineCount_++] = Line{static_cast<uint8_t>(start), static_cast<uint8_t>(end - start)};
+    lines_[lineCount_++] =
+        Line{static_cast<uint8_t>(start), static_cast<uint8_t>(end - start), static_cast<uint8_t>(tail.dash)};
+    pos = end;
     while (pos < length_ && chars_[pos] == ' ') ++pos;
     if (pos < length_ && chars_[pos] == '\n') ++pos;
   }
-  return whole;
+  return broken;
 }
 
 unsigned TextCard::pageCount() const {
@@ -157,9 +167,10 @@ void TextCard::paint(unsigned page, face::Color color, face::Canvas& canvas) con
   int top = (kSide - static_cast<int>(rows) * font.height) / 2;
   for (unsigned row = first; row < first + rows; ++row, top += font.height) {
     const auto& line = lines_[row];
-    int left = (kSide - line.length * font.width) / 2;
-    for (unsigned i = 0; i < line.length; ++i, left += font.width) {
-      const auto* bits = font.pixels + glyph(chars_[line.start + i]) * font.height;
+    const unsigned places = line.length + line.dash;
+    int left = (kSide - static_cast<int>(places) * font.width) / 2;
+    for (unsigned i = 0; i < places; ++i, left += font.width) {
+      const auto* bits = font.pixels + glyph(i < line.length ? chars_[line.start + i] : '-') * font.height;
       for (int y = 0; y < font.height; ++y) {
         for (int x = 0; x < font.width; ++x) {
           if (bits[y] & (1U << x)) canvas.set(left + x, top + y, color);
