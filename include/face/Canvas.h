@@ -20,6 +20,9 @@ Color mix(Color a, Color b, float share);
 
 // The picture of the whole panel. Shapes have smooth edges and take fractions of a pixel: on a
 // panel this coarse a movement by whole pixels is seen as jerking.
+//
+// A pixel is a word although three bytes would do. On the chip the picture lies in the instruction
+// RAM, which has 29 KB to spare and takes only whole words, and memory for bytes is short there.
 class Canvas {
  public:
   static constexpr int kSize = 64;
@@ -29,8 +32,8 @@ class Canvas {
   void dim(float share);
   // Puts `cover` (0..1) of the colour over the pixel. Outside of the panel nothing happens.
   void blend(int x, int y, Color color, float cover);
-  void set(int x, int y, Color color) { pixels_[y * kSize + x] = color; }
-  Color at(int x, int y) const;
+  void set(int x, int y, Color color) { put(y * kSize + x, color); }
+  Color at(int x, int y) const { return get(y * kSize + x); }
 
   void ellipse(Point center, Point radii, Color color, float cover = 1.0f);
   // A line through `points` with round ends; its width goes evenly from one end to the other.
@@ -38,7 +41,28 @@ class Canvas {
               float cover = 1.0f);
 
  private:
-  Color pixels_[kSize * kSize] = {};
+  static constexpr int kPixels = kSize * kSize;
+
+  void put(int index, Color color) {
+    pixels_[index] = static_cast<uint32_t>(color.r) | static_cast<uint32_t>(color.g) << 8U |
+                     static_cast<uint32_t>(color.b) << 16U;
+  }
+  Color get(int index) const {
+    const uint32_t word = pixels_[index];
+    return {static_cast<uint8_t>(word), static_cast<uint8_t>(word >> 8U), static_cast<uint8_t>(word >> 16U)};
+  }
+
+#ifdef ESP_PLATFORM
+  // Volatile, or the compiler reads one byte where one colour is wanted, and the chip stops.
+  static volatile uint32_t* wordMemory();  // see CanvasMemory.cpp
+  volatile uint32_t* const pixels_ = wordMemory();
+
+ public:
+  Canvas() = default;
+  Canvas(const Canvas&) = delete;
+#else
+  uint32_t pixels_[kPixels] = {};
+#endif
 };
 
 // How much of a pixel lies inside of a shape, by the distance from its middle to the edge.
