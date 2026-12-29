@@ -3,10 +3,13 @@
 #include <HardwareSerial.h>
 #include <WiFi.h>
 #include <esp_random.h>
+#include <sys/time.h>
 
 #include <algorithm>
+#include <ctime>
 #include <new>
 
+#include "display/NewYear.h"
 #include "effects/Crossfade.h"
 #include "EyesProtocol.h"
 #include "Hub75Output.h"
@@ -29,8 +32,30 @@ constexpr size_t kCableBufferBytes = 4096;
 constexpr uint32_t kFadeMs = 250;
 constexpr char kDisplayWord[] = "display ";
 constexpr uint32_t kCountMs = 1000;
+constexpr uint32_t kCalendarMs = 250;
+constexpr uint32_t kCheerMs = 30UL * 1000UL;
+// 1 January 2026, as in the engine: an earlier date is a clock nobody has set yet.
+constexpr time_t kClockIsSet = 1767225600;
 
 HardwareSerial& eyes = Serial2;
+
+// The clock and the time zone are the engine's: it sets those of the system.
+bool readWall(std::tm& wall, uint32_t& millisecond) {
+  timeval now;
+  gettimeofday(&now, nullptr);
+  if (now.tv_sec < kClockIsSet) return false;
+  localtime_r(&now.tv_sec, &wall);
+  millisecond = static_cast<uint32_t>(now.tv_usec / 1000);
+  return true;
+}
+
+// The new year people mean when they ask for its picture: until the summer it is the current one.
+uint16_t yearToGreet() {
+  std::tm wall;
+  uint32_t millisecond;
+  if (!readWall(wall, millisecond)) return 0;
+  return static_cast<uint16_t>(wall.tm_year + 1900 + (wall.tm_mon >= 6 ? 1 : 0));
+}
 
 }  // namespace
 
@@ -96,7 +121,9 @@ void FaceGuest::show(display::DisplayRequest&& request, uint32_t nowMs, const ui
   }
   if (++revision_ == 0) ++revision_;
   commandActive_ = true;
+  greeting_ = false;
   shown_ = std::move(request);
+  if (shown_.scene.year == 0) shown_.scene.year = yearToGreet();
   shownSinceMs_ = nowMs;
   onScreen_ = true;
   screenAsked_ = true;
@@ -316,7 +343,10 @@ void FaceGuest::tick(uint32_t nowMs) {
   if (shown_.kind != display::DisplayRequest::Kind::kFace && !isShowing(nowMs)) {
     forgetCard();
     face_.wake(nowMs);
+    if (greeting_) face_.feel(face::Mood::kLaughing, kCheerMs, nowMs);
+    greeting_ = false;
   }
+  greetNewYear(nowMs);
   if (checking_ || !onScreen_ || isShowing(nowMs)) face_.advanceHidden(nowMs);
   if (morph_ && !face_.needsMorphBuffer()) morph_.reset();
   listenToEyes(nowMs);
@@ -325,6 +355,31 @@ void FaceGuest::tick(uint32_t nowMs) {
   if (!onScreen_ && settings_.backAfterSeconds != 0 && nowMs - steppedAsideMs_ >= settings_.backAfterSeconds * 1000UL) {
     takeScreen(nowMs);
   }
+}
+
+void FaceGuest::greetNewYear(uint32_t nowMs) {
+  if (nowMs - calendarMs_ < kCalendarMs) return;
+  calendarMs_ = nowMs;
+  std::tm wall;
+  uint32_t millisecond;
+  int32_t untilMs;
+  uint16_t year;
+  if (!readWall(wall, millisecond) || !display::isNewYearNear(wall, millisecond, untilMs, year)) return;
+  if (greetedYear_ == year) return;
+  // Not over a picture chosen on the page, and not in a frame that was told to be dark.
+  if (!onScreen_ || checking_ || shown_.kind == display::DisplayRequest::Kind::kDark) return;
+  greetedYear_ = year;
+  display::DisplayRequest request;
+  request.kind = display::DisplayRequest::Kind::kScene;
+  request.scene.theme = display::Postcard::Theme::kNewYear;
+  request.scene.seed = esp_random();
+  request.scene.year = year;
+  request.scene.countdownMs = static_cast<uint32_t>(std::max<int32_t>(0, untilMs));
+  request.forMs = static_cast<uint32_t>(display::kNewYearAfterMs + untilMs);
+  show(std::move(request), nowMs);
+  greeting_ = true;
+  screenAsked_ = false;  // Nobody has asked: a frame that is switched off stays so, a movie goes on.
+  Serial.printf("new year: %u in %d ms\n", year, untilMs);
 }
 
 void FaceGuest::listenToEyes(uint32_t nowMs) {

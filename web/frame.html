@@ -24,7 +24,7 @@ textarea{width:100%;resize:vertical;background:#151923}small,.hint{color:#b2bdcf
 <label><input id="live" type="checkbox" checked> На рамку после каждого штриха</label>
 <div class="row"><button id="send" class="go">Показать рисунок</button><button id="face">Вернуть лицо</button></div></section>
 <aside class="stack"><section class="panel stack"><h2>Сообщение</h2><textarea id="words" rows="3" maxlength="120" placeholder="Ужин готов!" aria-label="Текст на экран"></textarea><div class="row"><button id="say">Показать текст</button><label>Цвет букв <input id="letters" type="color" value="#ffdcaa"></label></div></section>
-<section class="panel stack"><h2>Открытки</h2><div class="row"><button id="victory">Поздравить</button><button id="support">Поддержать</button></div><small>Каждый раз — новый вариант. Без имён и оценок.</small></section>
+<section class="panel stack"><h2>Открытки</h2><div class="row"><button id="victory">Поздравить</button><button id="support">Поддержать</button><button id="newyear">Новый год</button></div><small>Каждый раз — новый вариант. Без имён и оценок.</small></section>
 <section class="panel stack"><h2>Время показа</h2><label><input id="seconds" type="number" min="0" max="86400" step="1" value="15"> секунд</label><p class="hint">По таймеру вернётся лицо. 0 — оставить до следующей команды.</p></section></aside></div>
 <footer>Локальная страница: рисунок не уходит в интернет. Всё, что появляется на рамке, видят окружающие.</footer></main>
 <script>
@@ -154,6 +154,10 @@ at('say').onclick = () => command(() => {
 for (const theme of ['victory','support']) at(theme).onclick = () => command(() => {
   const random = crypto.getRandomValues(new Uint32Array(1));
   return {scene:{theme,seed:random[0]},seconds:duration()};
+});
+at('newyear').onclick = () => command(() => {
+  const random = crypto.getRandomValues(new Uint32Array(1));
+  return {scene:{theme:'newyear',seed:random[0],countdown:10}};
 });
 at('file').onchange = async (ev) => {
   const file = ev.target.files[0];

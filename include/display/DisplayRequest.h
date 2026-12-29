@@ -20,6 +20,7 @@ struct DisplayRequest {
   // In JSON a picture is read whole and copied, and the chip has no room for two copies of a big
   // one: those go as a file, see readUploadedPicture.
   static constexpr int kLargestJsonPicture = 32;
+  static constexpr uint32_t kLongestCountdown = 99;  // seconds: there is room for two digits
 
   Kind kind = Kind::kFace;
   TextCard card;

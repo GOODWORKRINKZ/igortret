@@ -1,4 +1,5 @@
 #include "display/Postcard.h"
+#include "display/NewYear.h"
 #include "display/TextCard.h"
 
 namespace igortret::display {
@@ -202,6 +203,10 @@ void sparkle(int x, int y, int size, Color color, Canvas& canvas) {
 }  // namespace
 
 void Postcard::paint(uint32_t elapsedMs, Canvas& canvas) const {
+  if (theme == Theme::kNewYear) {
+    NewYear{seed, year, countdownMs}.paint(elapsedMs, canvas);
+    return;
+  }
   const bool win = theme == Theme::kVictory;
   uint32_t state = seed ^ 0x6e624eb7U;
   const auto& colors = kAccents[next(state) % 5];
